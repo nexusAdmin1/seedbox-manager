@@ -77,7 +77,7 @@ function renderHeader() {
 
   const items = data.items;
   const never = items.filter((i) => i.watch === 'never');
-  const optim = items.reduce((s, i) => s + i.estSaving, 0);
+  const optim = items.filter((i) => !i.optimizeBlock).reduce((s, i) => s + i.estSaving, 0);
   const sug = items.filter((i) => i.suggestDelete);
   $('#stats').innerHTML = `
     <div><b>${items.length}</b><span>contenus</span></div>
@@ -152,7 +152,7 @@ function filtered() {
   const list = data.items.filter((i) =>
     (!q || i.title.toLowerCase().includes(q) || i.torrents.some((x) => x.name.toLowerCase().includes(q))) &&
     (!typeFilter || i.kind === typeFilter) && (!w || i.watch === w) &&
-    (!sug || i.suggestDelete) && (!opt || i.estSaving > 0) &&
+    (!sug || i.suggestDelete) && (!opt || (i.estSaving > 0 && !i.optimizeBlock)) &&
     i.size >= minSize &&
     (!minInactive || (i.inactiveDays ?? -1) >= minInactive) &&
     (!seed || (seed === 'none' ? !i.torrents.length : i.torrents.length && (seed === 'ok') === i.seedOk)) &&
@@ -217,7 +217,8 @@ function row(i) {
   const last = jf?.lastPlayed ? `vu le ${fmtDate(jf.lastPlayed)}` : '';
   const tor = i.torrents.length
     ? `${i.ratio.toFixed(2)} · ${i.seedingDays} j${i.torrents.length > 1 ? ` <span class="muted">(${i.torrents.length} torrents)</span>` : ''}
-       <div class="small ${i.seedOk ? 'ok-txt' : 'warn-txt'}">${i.seedOk ? 'seed OK' : `seed : encore ${i.seedRemaining} j`}${i.inactiveDays >= 7 ? ` · <span class="muted">inactif ${i.inactiveDays} j</span>` : ''}</div>`
+       <div class="small ${i.seedOk ? 'ok-txt' : 'warn-txt'}">${i.seedOk ? 'seed OK' : `seed : encore ${i.seedRemaining} j`}${i.inactiveDays >= 7 ? ` · <span class="muted">inactif ${i.inactiveDays} j</span>` : ''}</div>
+       ${i.up7d != null && i.upDays >= 1 ? `<div class="small ${i.earning ? 'up-txt' : 'muted'}" title="Envoyé sur ${i.upDays >= 7 ? '7 jours' : `${i.upDays} j (historique en cours de constitution)`}">↑ ${fmtSize(i.up7d)} / ${i.upDays >= 7 ? '7' : Math.floor(i.upDays)} j</div>` : ''}`
     : '<span class="muted">pas de torrent</span>';
   const codec = i.codecs.length ? i.codecs.join(', ') + (i.maxHeight ? ` · ${i.maxHeight}p` : '') : '—';
   const sub = i.kind === 'torrent'
@@ -242,7 +243,9 @@ function row(i) {
     <td><span class="wbadge ${wc}">${wl}</span> <span class="muted small">${esc(watchDetail)} ${esc(last)}</span></td>
     <td class="num">${fmtAge(i.ageDays)}</td>
     <td class="num">${tor}</td>
-    <td class="num">${esc(codec)}${i.estSaving ? `<div class="gain">−${fmtSize(i.estSaving)}</div>` : ''}</td>
+    <td class="num">${esc(codec)}${i.estSaving ? (i.optimizeBlock
+      ? `<div class="small warn-txt" title="${esc(`${i.optimizeBlock.label} : ${i.optimizeBlock.detail}`)}">🔒 −${fmtSize(i.estSaving)}</div>`
+      : `<div class="gain">−${fmtSize(i.estSaving)}</div>`) : ''}</td>
   </tr>`;
 }
 
@@ -662,7 +665,12 @@ const fmtDuration = (sec) => {
   return h ? `~${h} h ${String(m).padStart(2, '0')}` : `~${Math.max(1, m)} min`;
 };
 
-function estimate(items, p) {
+// Contenus protégés que l'utilisateur a choisi de forcer
+const forcedKeys = () => new Set([...document.querySelectorAll('#protectList input[data-force]:checked')].map((x) => x.dataset.force));
+
+function estimate(allItems, p) {
+  const forced = forcedKeys();
+  const items = allItems.filter((i) => !i.optimizeBlock || forced.has(i.key));
   // Octets et durée en codec "ancien" d'après Jellyfin ; à défaut, la taille entière
   // et une durée déduite d'un débit moyen de 5 Mb/s.
   let bytes = 0, duration = 0, unknown = 0, uhd = 0, uhdDur = 0;
@@ -724,7 +732,22 @@ function renderPresets(items) {
 }
 
 // Les options 4K / HDR changent les estimations
+function updateForceState() {
+  const items = data.items.filter((i) => selected.has(i.key));
+  const forced = forcedKeys();
+  const boxes = [...document.querySelectorAll('#protectList input[data-force]')];
+  $('#optForce').checked = boxes.length > 0 && boxes.every((b) => b.checked);
+  $('#optForce').indeterminate = forced.size > 0 && forced.size < boxes.length;
+  $('#optOk').disabled = items.every((i) => i.optimizeBlock && !forced.has(i.key));
+  document.querySelectorAll('#protectList li').forEach((li) => li.classList.toggle('forced', li.querySelector('input').checked));
+  renderPresets(items);
+}
 ['#optDownscale', '#optHdr'].forEach((s) => $(s).addEventListener('change', () => renderPresets(data.items.filter((i) => selected.has(i.key)))));
+$('#optForce').addEventListener('change', () => {
+  document.querySelectorAll('#protectList input[data-force]').forEach((b) => { b.checked = $('#optForce').checked; });
+  updateForceState();
+});
+$('#protectList').addEventListener('change', updateForceState);
 
 $('#presetList').addEventListener('change', (e) => {
   if (e.target.name !== 'preset') return;
@@ -741,6 +764,16 @@ $('#optimizeBtn').addEventListener('click', async () => {
   $('#optScope').textContent = already ? `${already} contenu(s) déjà en H.265/AV1 seront ignorés.` : '';
   $('#optListTitle').textContent = `Contenus sélectionnés (${items.length})`;
   $('#optList').innerHTML = items.map((i) => `<li>${esc(i.title)} <span class="muted">${esc(i.codecs.join(', ') || 'codec inconnu')} · ${fmtSize(i.size)}</span></li>`).join('');
+  const blocked = items.filter((i) => i.optimizeBlock);
+  $('#protectBox').classList.toggle('hidden', !blocked.length);
+  $('#optForce').checked = false;
+  $('#optForce').indeterminate = false;
+  $('#protectCount').textContent = `${blocked.length} contenu(s)`;
+  $('#protectList').innerHTML = blocked.map((i) => `<li><label class="check">
+      <input type="checkbox" data-force="${esc(i.key)}">
+      <span><b>${esc(i.title)}</b> <span class="muted">· ${esc(i.optimizeBlock.label)}${i.optimizeBlock.detail ? ` (${esc(i.optimizeBlock.detail)})` : ''}</span>
+      ${i.optimizeBlock.code === 'seed' ? '<span class="pill">risque H&R</span>' : ''}</span></label></li>`).join('');
+  $('#optOk').disabled = blocked.length === items.length;
   const uhd = items.reduce((s, i) => s + (i.uhdBytes || 0), 0);
   $('#uhdInfo').textContent = uhd ? `(${fmtSize(uhd)} de 4K dans la sélection)` : '(pas de 4K dans la sélection)';
   const sch = qstate?.schedule;
@@ -761,7 +794,12 @@ $('#optimizeBtn').addEventListener('click', async () => {
 $('#optDlg').addEventListener('close', async () => {
   if ($('#optDlg').returnValue !== 'ok') return;
   try {
-    await post('/api/optimize', { keys: [...selected], presetId: chosenPreset, downscale: $('#optDownscale').checked, includeHdr: $('#optHdr').checked });
+    const r = await post('/api/optimize', { keys: [...selected], presetId: chosenPreset, downscale: $('#optDownscale').checked, includeHdr: $('#optHdr').checked, forceKeys: [...forcedKeys()] });
+    if (r.skipped?.length) {
+      $('#resTitle').textContent = `${r.added} contenu(s) ajouté(s) à la file, ${r.skipped.length} protégé(s)`;
+      $('#resList').innerHTML = r.skipped.map((x) => `<li><b>${esc(x.title)}</b><br><span class="small">🔒 non optimisé : ${esc(x.reason)}</span></li>`).join('');
+      $('#resultDlg').showModal();
+    }
     selected.clear();
     render();
     pollQueue();
@@ -820,6 +858,7 @@ const SECTIONS = [
       ['suggest.abandonedDays', 'Commencé puis abandonné depuis (jours)', '90', 'number', '1 point'],
       ['suggest.inactiveDays', 'Torrent inactif depuis (jours)', '30', 'number', '1 point : il ne rapporte plus de ratio'],
       ['suggest.bigGB', 'Gros volume à partir de (Go)', '40', 'number', '1 point'],
+      ['suggest.protectUpGB', 'Rapporte encore du ratio à partir de (Go envoyés sur 7 j)', '1', 'number', "Au-dessus, le contenu n'est ni suggéré à cause de son inactivité, ni optimisé (l'optimisation retire le torrent)"],
       ['suggest.minScore', 'Score minimum pour suggérer', '2', 'number', 'Plus haut = moins de suggestions'],
     ],
   },
@@ -1106,7 +1145,7 @@ function openWhy(key) {
         <td class="num">${fmtSize(t.size)}</td>
         <td class="small">ratio ${t.ratio.toFixed(2)} · ${t.seedingDays} j de seed</td>
         <td class="small ${t.seed?.ok ? 'ok-txt' : 'warn-txt'}">${t.seed?.ok ? 'seed OK' : `encore ${t.seed?.remainingDays} j`} <span class="muted">(${esc(t.seed?.rule || '')})</span></td>
-        <td class="small muted">${t.inactiveDays != null ? `actif il y a ${t.inactiveDays} j` : ''}</td>
+        <td class="small muted">${t.up7d != null && t.upDays >= 1 ? `↑ ${fmtSize(t.up7d)} / ${t.upDays >= 7 ? '7' : Math.floor(t.upDays)} j · ` : ''}${t.inactiveDays != null ? `actif il y a ${t.inactiveDays} j` : ''}</td>
       </tr>`).join('')}</tbody></table>`
     : '';
   const st = i.streaming;
@@ -1118,6 +1157,7 @@ function openWhy(key) {
           : '<p class="muted small">Disponible sur aucune plateforme d\'abonnement.</p>'}${st.link ? `<p class="small"><a href="${esc(st.link)}" target="_blank" rel="noopener noreferrer">Voir les offres sur TMDB / JustWatch ↗</a></p>` : ''}`;
   $('#whyBody').innerHTML = verdict + reasons + keep + stream + torrents;
   $('#whyIgnore').textContent = s.ignored ? 'Suggérer de nouveau' : 'Ne plus me le suggérer';
+  $('#whyOptimize').classList.toggle('hidden', !(i.optimizeBlock && i.estSaving > 0));
   $('#whySelect').textContent = selected.has(key) ? 'Retirer de la sélection' : 'Ajouter à la sélection';
   $('#whyDlg').showModal();
 }
@@ -1129,6 +1169,18 @@ $('#whyIgnore').addEventListener('click', async () => {
   await post('/api/suggest/ignore', { keys: [whyKey], ignore: !i.suggest.ignored });
   $('#whyDlg').close();
   await load(true);
+});
+
+// Optimiser un contenu protégé : ouvre la fenêtre d'optimisation avec ce contenu coché « forcer »
+$('#whyOptimize').addEventListener('click', async () => {
+  const key = whyKey;
+  $('#whyDlg').close();
+  selected.add(key);
+  render();
+  $('#optimizeBtn').click();
+  for (let n = 0; n < 20 && !$('#optDlg').open; n++) await new Promise((r) => setTimeout(r, 50));
+  const box = document.querySelector(`#protectList input[data-force="${CSS.escape(key)}"]`);
+  if (box) { box.checked = true; updateForceState(); }
 });
 
 $('#whySelect').addEventListener('click', () => {

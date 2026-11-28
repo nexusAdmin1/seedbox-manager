@@ -13,6 +13,7 @@ import { buildIndex, listFolder, folderSize, deletePaths, scanUnmanaged } from '
 import { Tmdb, StreamingService, streamingSummary, parseName } from './lib/streaming.js';
 import { MockTmdb } from './lib/mock.js';
 import { PosterService, demoPoster } from './lib/posters.js';
+import { UploadHistory } from './lib/uploads.js';
 import {
   normalizeConfig, maskConfig, mergeConfig, buildServices, buildWebDav, testService, detectPathMap,
 } from './lib/settings.js';
@@ -41,6 +42,10 @@ const setTmdb = () => {
 };
 setTmdb();
 await streaming.load();
+
+// Historique d'envoi des torrents (pour savoir lesquels rapportent encore du ratio)
+const uploads = new UploadHistory(join(ROOT, mock ? 'demo-uploads.json' : 'upload-history.json'));
+await uploads.load();
 
 // Affiches (cache disque local)
 const posters = new PosterService({ dir: join(ROOT, mock ? 'demo-posters' : 'posters') });
@@ -74,7 +79,7 @@ async function overview(force) {
   if (!force && cache && Date.now() - cacheAt < 60_000) return cache;
   cache = await buildOverview(services, {
     suggest: config.suggest, seedRules: config.seedRules, ignored: new Set(prefs.ignored),
-    streaming, mine: config.streaming?.mine || [],
+    streaming, mine: config.streaming?.mine || [], uploads,
   });
   cacheAt = Date.now();
   return cache;
@@ -370,8 +375,8 @@ const server = http.createServer(async (req, res) => {
       switch (url.pathname) {
         case '/api/optimize': {
           const data = await overview(false);
-          const added = await optimizer.enqueue(data.items.filter((it) => body.keys.includes(it.key)), body.presetId, { downscale: !!body.downscale, includeHdr: !!body.includeHdr });
-          return send(res, 200, { added: added.length });
+          const added = await optimizer.enqueue(data.items.filter((it) => body.keys.includes(it.key)), body.presetId, { downscale: !!body.downscale, includeHdr: !!body.includeHdr, forceKeys: Array.isArray(body.forceKeys) ? body.forceKeys : [] });
+          return send(res, 200, { added: added.length, skipped: optimizer.lastSkipped || [] });
         }
         case '/api/optimize/cancel': optimizer.cancel(body.id); break;
         case '/api/optimize/remove': optimizer.remove(body.id); break;

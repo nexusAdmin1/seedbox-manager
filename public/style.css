@@ -312,3 +312,16 @@ tr.locked-row td.title { color: var(--muted); }
 .ctitle .kind { margin-right: 5px; }
 .cmeta { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .cep { align-self: flex-start; margin-top: 2px; }
+
+/* La barre d'actions reste au-dessus des cartes de la mosaïque */
+.action-bar { z-index: 100; }
+
+/* ---- Protection de l'optimisation ---- */
+.up-txt { color: #84e0b2; }
+.protect { margin-top: 10px; padding: 8px 12px; border: 1px solid #6b5420; background: #2a2110; border-radius: 10px; }
+.protect ul { margin: 4px 0 6px; padding-left: 18px; max-height: 140px; overflow: auto; }
+
+.force-all { margin: 4px 0; font-weight: 500; }
+.force-list { list-style: none; padding-left: 0 !important; }
+.force-list li { padding: 3px 0; }
+.force-list li.forced b { color: #ffd98a; }

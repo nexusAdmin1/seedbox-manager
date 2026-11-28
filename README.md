@@ -280,6 +280,14 @@ Sélectionne des séries ou films entiers, puis clique sur **Optimiser…**. Cho
 
 Les tâches s'ajoutent à la file **Encodage**, en haut de la page. Si une plage horaire est réglée, elles attendent son ouverture.
 
+**Contenus protégés 🔒.** Optimiser **retire le torrent de Transmission**, car un fichier réencodé ne peut plus être seedé. Par défaut, l'app n'optimise donc pas un contenu :
+- dont le **seed minimum** de son tracker n'est pas atteint (risque de Hit & Run) ;
+- qui **rapporte encore du ratio** : il a envoyé au moins 1 Go (réglable) ces 7 derniers jours.
+
+**Forcer quand même** : dans la fenêtre *Optimiser*, chaque contenu protégé a sa propre case, et *Tout forcer* les coche toutes. Seuls les contenus cochés sont optimisés. Depuis la fenêtre *Pourquoi ?* d'un contenu protégé, le bouton **Optimiser quand même…** ouvre directement la fenêtre avec ce contenu coché. Chaque optimisation forcée est notée dans `deletions.log`.
+
+Transmission ne garde pas cet historique : l'app relève donc à chaque chargement (au plus une fois par heure) la quantité envoyée par chaque torrent, dans `upload-history.json`. Pendant les premiers jours, elle se base sur la moyenne envoyée par semaine depuis le début du seed. Ces contenus affichent un 🔒 devant leur gain, et le filtre *Optimisables* ne les montre pas. La colonne *Ratio · Seed* indique aussi ce qui a été envoyé récemment (« ↑ 3,2 Go / 7 j »), avec un tri *Envoyé sur 7 jours*.
+
 Avant d'optimiser en masse : en **Simulation**, optimise un ou deux épisodes et vérifie la qualité dans `apercu`. Ensuite, en **Réel**, commence par un seul contenu et vérifie qu'il se lit bien sur tes appareils Jellyfin.
 
 ## Les profils d'encodage
@@ -363,6 +371,7 @@ Ils couvrent la logique sensible : règles de seed, suggestions, calcul de la pl
 | `queue.json` | La file d'encodage |
 | `stats.json` | Vitesses et gains mesurés, pour les estimations |
 | `streaming-cache.json` | Plateformes de streaming déjà trouvées (7 jours) |
+| `upload-history.json` | Relevés d'envoi des torrents (35 jours), pour savoir lesquels rapportent encore |
 | `posters/` | Affiches en cache |
 | `deletions.log` | Journal de toutes les actions |
 | `<dossier de travail>/apercu/` | Résultats des encodages en mode Simulation |
@@ -378,6 +387,7 @@ lib/episodes.js      détail par épisode, suppression épisode par épisode
 lib/files.js         explorateur des fichiers hors gestion
 lib/streaming.js     disponibilité en streaming (TMDB / JustWatch)
 lib/posters.js       affiches (Jellyfin / TMDB), cache local
+lib/uploads.js       historique d'envoi des torrents (ratio récent)
 lib/optimizer.js     file d'encodage, plage horaire
 lib/ffmpeg.js        détection des encodeurs, analyse, réencodage (4K, HDR10)
 lib/presets.js       profils d'encodage (modifiables)

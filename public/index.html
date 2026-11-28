@@ -96,6 +96,7 @@
         <option value="perEpisode">Tri : taille par épisode</option>
         <option value="extraBytes">Tri : place en double</option>
         <option value="seedRemaining">Tri : seed restant</option>
+        <option value="up7d">Tri : envoyé sur 7 jours</option>
         <option value="ratio">Tri : ratio</option>
         <option value="ageDays">Tri : ancienneté</option>
         <option value="title">Tri : titre</option>
@@ -213,6 +214,11 @@
         <label class="check"><input type="checkbox" id="optHdr"> <span>Inclure les fichiers HDR10 (expérimental)<br><span class="muted small">Les couleurs HDR10 sont conservées. Le Dolby Vision n'est jamais réencodé.</span></span></label>
       </div>
       <p class="info small hidden" id="scheduleNote"></p>
+      <div id="protectBox" class="protect hidden">
+        <p class="small"><b>🔒 <span id="protectCount"></span> protégé(s) de l'optimisation</b> : optimiser retire le torrent de Transmission, ce qui stopperait leur seed. Coche ceux que tu veux <b>forcer</b> quand même.</p>
+        <label class="check force-all"><input type="checkbox" id="optForce"> <span>Tout forcer</span></label>
+        <ul id="protectList" class="small force-list"></ul>
+      </div>
       <p class="muted small" id="estNote"></p>
       <details class="how">
         <summary>Comment ça se passe ?</summary>
@@ -257,6 +263,7 @@
       <p class="muted small" id="whySub"></p>
       <div id="whyBody"></div>
       <div class="dlg-actions">
+        <button type="button" class="ghost hidden" id="whyOptimize">🔒 Optimiser quand même…</button>
         <button type="button" class="ghost" id="whyIgnore"></button>
         <button type="button" class="ghost" id="whySelect"></button>
         <button value="close">Fermer</button>
