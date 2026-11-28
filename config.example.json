@@ -1,0 +1,39 @@
+{
+  "port": 8787,
+  "quotaTB": 3,
+  "dryRun": true,
+  "transmission": {
+    "url": "https://SERVEUR.seedbox.fr:PORT/transmission/",
+    "username": "",
+    "password": ""
+  },
+  "sonarr": {
+    "url": "https://SERVEUR.seedbox.fr:PORT",
+    "apiKey": ""
+  },
+  "radarr": {
+    "url": "https://SERVEUR.seedbox.fr:PORT",
+    "apiKey": ""
+  },
+  "jellyfin": {
+    "url": "https://SERVEUR.seedbox.fr:PORT",
+    "apiKey": "",
+    "user": ""
+  },
+  "webdav": {
+    "url": "https://SERVEUR.seedbox.fr/remote.php/dav/files/IDENTIFIANT",
+    "username": "",
+    "password": "",
+    "pathMap": [
+      {
+        "from": "/downloads/complete",
+        "to": "/Seedbox"
+      }
+    ]
+  },
+  "encoding": {
+    "workDir": "",
+    "presetId": "x265-balanced",
+    "minSavingPct": 20
+  }
+}

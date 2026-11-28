@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seedbox Manager</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Seedbox Manager</h1>
+      <span id="modeBadges"></span>
+    </div>
+    <div class="header-actions">
+      <div class="mode-switch" role="radiogroup" aria-label="Mode">
+        <button type="button" data-mode="sim" role="radio">Simulation</button>
+        <button type="button" data-mode="real" role="radio">Réel</button>
+      </div>
+      <button id="refreshBtn" class="ghost">Actualiser</button>
+      <button id="settingsBtn" class="ghost" title="Réglages">⚙ Réglages</button>
+    </div>
+  </header>
+
+  <dialog id="modeDlg">
+    <form method="dialog">
+      <h2>Passer en mode réel ?</h2>
+      <ul class="steps">
+        <li><b>Supprimer</b> effacera vraiment les torrents et les fichiers. Sauf si la corbeille de Sonarr/Radarr est activée, c'est définitif.</li>
+        <li><b>Optimiser</b> remplacera les fichiers sur la seedbox et retirera les torrents de Transmission.</li>
+        <li>Les encodages déjà commencés gardent le mode avec lequel ils ont démarré.</li>
+      </ul>
+      <div class="dlg-actions">
+        <button value="cancel" class="ghost">Rester en simulation</button>
+        <button value="ok" class="danger">Passer en mode réel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <main>
+    <section class="space">
+      <div class="space-head">
+        <div>
+          <div class="label">Espace utilisé</div>
+          <div class="big"><span id="usedTxt">—</span> <span class="muted">/ <span id="quotaTxt">—</span></span></div>
+        </div>
+        <div class="stats" id="stats"></div>
+      </div>
+      <div class="gauge"><div id="gaugeUsed"></div><div id="gaugeSel"></div></div>
+      <div class="legend">
+        <span><i class="dot used"></i>Utilisé</span>
+        <span><i class="dot sel"></i>Libéré par la sélection</span>
+        <span class="muted" id="freeTxt"></span>
+      </div>
+    </section>
+
+    <div id="errors"></div>
+
+    <section id="queue" class="queue hidden">
+      <div class="queue-head">
+        <h2>Encodage <span id="queueSummary" class="muted small"></span></h2>
+        <div>
+          <button id="pauseBtn" class="ghost">Pause</button>
+          <button id="clearQueueBtn" class="ghost">Vider les terminés</button>
+        </div>
+      </div>
+      <div id="queueNote"></div>
+      <div id="jobs"></div>
+    </section>
+
+    <nav class="tabs" id="typeTabs">
+      <button type="button" data-type="">Tout <span class="n"></span></button>
+      <button type="button" data-type="series">Séries <span class="n"></span></button>
+      <button type="button" data-type="movie">Films <span class="n"></span></button>
+      <button type="button" data-type="torrent">Torrents isolés <span class="n"></span></button>
+    </nav>
+
+    <section class="toolbar">
+      <input id="search" type="search" placeholder="Rechercher un titre…">
+      <select id="fWatch">
+        <option value="">Tout visionnage</option>
+        <option value="never">Jamais regardé</option>
+        <option value="partial">Commencé</option>
+        <option value="watched">Terminé</option>
+        <option value="unknown">Inconnu de Jellyfin</option>
+      </select>
+      <label class="check"><input type="checkbox" id="fSuggest"> Suggestions de suppression</label>
+      <label class="check"><input type="checkbox" id="fOptim"> Optimisables</label>
+    </section>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="c-check"><input type="checkbox" id="checkAll" title="Tout sélectionner (filtré)"></th>
+            <th data-sort="title">Titre</th>
+            <th data-sort="size" class="num">Taille</th>
+            <th data-sort="watch">Visionnage</th>
+            <th data-sort="ageDays" class="num">Ajouté</th>
+            <th data-sort="ratio" class="num">Ratio · Seed</th>
+            <th data-sort="estSaving" class="num">Codec · Gain estimé</th>
+          </tr>
+        </thead>
+        <tbody id="rows"><tr><td colspan="7" class="empty">Chargement…</td></tr></tbody>
+      </table>
+    </div>
+  </main>
+
+  <div id="actionBar" class="action-bar hidden">
+    <span id="selTxt"></span>
+    <button id="clearSel" class="ghost">Désélectionner</button>
+    <button id="optimizeBtn">Optimiser…</button>
+    <button id="deleteBtn" class="danger">Supprimer…</button>
+  </div>
+
+  <dialog id="confirmDlg">
+    <form method="dialog">
+      <h2>Supprimer <span id="dlgCount"></span></h2>
+      <p class="muted">Environ <b id="dlgSize"></b> libérés.</p>
+      <div id="itemOpts">
+        <label class="check"><input type="checkbox" id="optTorrents" checked> Supprimer les torrents <b>et leurs données</b> dans Transmission</label>
+        <label class="check"><input type="checkbox" id="optLibrary" checked> Supprimer de Sonarr / Radarr avec les fichiers (et empêcher le retéléchargement)</label>
+      </div>
+      <p id="epInfo" class="muted small">Épisodes : le fichier est supprimé, Sonarr arrête de surveiller l'épisode (pas de retéléchargement), et un torrent est retiré quand tous ses épisodes sont supprimés.</p>
+      <p class="warn" id="dlgWarn"></p>
+      <ul id="dlgList"></ul>
+      <div class="dlg-actions">
+        <button value="cancel" class="ghost">Annuler</button>
+        <button value="ok" id="dlgOk" class="danger">Confirmer la suppression</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="optDlg" class="wide">
+    <form method="dialog">
+      <h2>Optimiser <span id="optCount"></span></h2>
+      <p class="muted small" id="optScope"></p>
+      <h3>Choisis le type d'encodage</h3>
+      <div id="presetList" class="presets"></div>
+      <p class="muted small" id="estNote"></p>
+      <details class="how">
+        <summary>Comment ça se passe ?</summary>
+        <ul class="steps">
+          <li>Chaque fichier est téléchargé depuis la seedbox (WebDAV), réencodé sur ce PC, vérifié, puis renvoyé.</li>
+          <li>L'original n'est remplacé qu'après vérification de la durée et de la taille reçue. Audio, sous-titres et polices sont conservés.</li>
+          <li>Les torrents de ces contenus sont <b>retirés de Transmission</b> : un fichier réencodé ne peut plus être seedé.</li>
+          <li>Les fichiers HDR / Dolby Vision, déjà en H.265/AV1, ou dont le gain serait trop faible sont laissés tels quels.</li>
+        </ul>
+      </details>
+      <p class="warn" id="optWarn"></p>
+      <details class="how">
+        <summary id="optListTitle">Contenus sélectionnés</summary>
+        <ul id="optList"></ul>
+      </details>
+      <div class="dlg-actions">
+        <button value="cancel" class="ghost">Annuler</button>
+        <button value="ok" id="optOk">Ajouter à la file</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settingsDlg" class="wide">
+    <form method="dialog" id="settingsForm">
+      <h2>Réglages</h2>
+      <div id="welcome" class="info hidden">
+        <b>Bienvenue !</b> Renseigne les services de ta seedbox. Seul ce qui est rempli est utilisé : tu peux commencer avec Transmission seul et ajouter le reste plus tard.
+        Utilise « Tester » sur chaque bloc pour vérifier. Tout est enregistré dans <code>config.json</code>, sur ce PC uniquement.
+      </div>
+      <div id="settingsBody"></div>
+      <div class="dlg-actions sticky">
+        <span id="saveMsg" class="muted small"></span>
+        <button value="cancel" class="ghost" id="settingsCancel">Fermer</button>
+        <button type="button" id="settingsSave">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="resultDlg">
+    <form method="dialog">
+      <h2 id="resTitle">Résultat</h2>
+      <ul id="resList"></ul>
+      <div class="dlg-actions"><button value="ok">Fermer</button></div>
+    </form>
+  </dialog>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>

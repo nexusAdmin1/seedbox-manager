@@ -1,0 +1,25 @@
+{
+  "name": "seedbox-manager",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Gère une seedbox depuis ton PC : repère ce que tu ne regardes jamais, supprime proprement (Transmission + Sonarr/Radarr), et réencode le reste en H.265/AV1 pour gagner de la place.",
+  "scripts": {
+    "start": "node server.js",
+    "demo": "node server.js --mock"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "keywords": [
+    "seedbox",
+    "transmission",
+    "sonarr",
+    "radarr",
+    "jellyfin",
+    "ffmpeg",
+    "x265",
+    "hevc"
+  ]
+}

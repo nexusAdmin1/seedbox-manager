@@ -1,0 +1,11 @@
+node_modules/
+config.json
+deletions.log
+queue.json
+stats.json
+demo-queue.json
+demo-stats.json
+work/
+demo-seedbox/
+demo-work/
+.claude/
