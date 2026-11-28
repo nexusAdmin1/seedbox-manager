@@ -5,8 +5,10 @@
   "type": "module",
   "description": "Gère une seedbox depuis ton PC : repère ce que tu ne regardes jamais, supprime proprement (Transmission + Sonarr/Radarr), et réencode le reste en H.265/AV1 pour gagner de la place.",
   "scripts": {
-    "start": "node server.js",
-    "demo": "node server.js --mock"
+    "start": "node server.js --open",
+    "demo": "node server.js --mock --open",
+    "test": "node --test",
+    "raccourci": "powershell -ExecutionPolicy Bypass -File scripts/raccourci-windows.ps1"
   },
   "engines": {
     "node": ">=20"

@@ -73,8 +73,10 @@
       <button type="button" data-type="series">Séries <span class="n"></span></button>
       <button type="button" data-type="movie">Films <span class="n"></span></button>
       <button type="button" data-type="torrent">Torrents isolés <span class="n"></span></button>
+      <button type="button" data-view="files" class="files-tab" title="Fichiers présents sur la seedbox mais inconnus de Transmission, Sonarr et Radarr">Fichiers hors gestion <span class="n"></span></button>
     </nav>
 
+    <div id="listView">
     <section class="toolbar">
       <input id="search" type="search" placeholder="Rechercher un titre…">
       <select id="fWatch">
@@ -86,29 +88,97 @@
       </select>
       <label class="check"><input type="checkbox" id="fSuggest"> Suggestions de suppression</label>
       <label class="check"><input type="checkbox" id="fOptim"> Optimisables</label>
+      <select id="sortSel" title="Trier par">
+        <option value="size">Tri : taille</option>
+        <option value="score">Tri : score de suggestion</option>
+        <option value="inactiveDays">Tri : inactivité du torrent</option>
+        <option value="lastPlayed">Tri : dernier visionnage (le plus ancien)</option>
+        <option value="perEpisode">Tri : taille par épisode</option>
+        <option value="extraBytes">Tri : place en double</option>
+        <option value="seedRemaining">Tri : seed restant</option>
+        <option value="ratio">Tri : ratio</option>
+        <option value="ageDays">Tri : ancienneté</option>
+        <option value="title">Tri : titre</option>
+      </select>
+      <div class="view-switch" role="radiogroup" aria-label="Affichage">
+        <button type="button" data-view-mode="list" title="Affichage en liste">☰ Liste</button>
+        <button type="button" data-view-mode="grid" title="Affichage en mosaïque">▦ Mosaïque</button>
+      </div>
+      <label class="check" title="Afficher les affiches"><input type="checkbox" id="showPosters"> Affiches</label>
+      <button type="button" id="advBtn" class="ghost">Filtres avancés ▾</button>
+      <span id="streamStatus" class="muted small"></span>
+    </section>
+
+    <section id="advPanel" class="adv hidden">
+      <label>Taille min. <span><input type="number" id="fMinSize" min="0" step="1" placeholder="0"> Go</span></label>
+      <label>Inactif depuis ≥ <span><input type="number" id="fInactive" min="0" step="1" placeholder="0"> j</span></label>
+      <label>Seed
+        <select id="fSeed"><option value="">Tous</option><option value="ok">Terminé (supprimable sans risque)</option><option value="pending">En cours (à garder)</option><option value="none">Sans torrent</option></select></label>
+      <label>Suivi Sonarr/Radarr
+        <select id="fMonitored"><option value="">Tous</option><option value="yes">Suivis</option><option value="no">Plus suivis</option></select></label>
+      <label>Codec
+        <select id="fCodec"><option value="">Tous</option><option value="h264">H.264</option><option value="hevc">H.265 / HEVC</option><option value="av1">AV1</option><option value="other">Autre</option></select></label>
+      <label>Résolution
+        <select id="fRes"><option value="">Toutes</option><option value="4k">4K</option><option value="1080">1080p</option><option value="sd">720p et moins</option></select></label>
+      <label>Tracker <select id="fTracker"><option value="">Tous</option></select></label>
+      <label>Streaming
+        <select id="fStream"><option value="">Tous</option><option value="mine">Sur un de mes abonnements</option><option value="any">Disponible en streaming</option><option value="none">Pas en streaming</option></select></label>
+      <label>Plateforme <select id="fProvider"><option value="">Toutes</option></select></label>
+      <div class="adv-checks">
+        <label class="check"><input type="checkbox" id="fDup"> Doublons / torrents en double</label>
+        <label class="check"><input type="checkbox" id="fHdr"> HDR / Dolby Vision</label>
+        <label class="check"><input type="checkbox" id="fIgnored"> Suggestions ignorées</label>
+        <button type="button" id="advReset" class="ghost small-btn">Réinitialiser</button>
+      </div>
     </section>
 
     <div class="table-wrap">
-      <table>
+      <table id="mainTable">
         <thead>
           <tr>
             <th class="c-check"><input type="checkbox" id="checkAll" title="Tout sélectionner (filtré)"></th>
             <th data-sort="title">Titre</th>
             <th data-sort="size" class="num">Taille</th>
+            <th data-sort="score">Suggestion</th>
             <th data-sort="watch">Visionnage</th>
             <th data-sort="ageDays" class="num">Ajouté</th>
             <th data-sort="ratio" class="num">Ratio · Seed</th>
             <th data-sort="estSaving" class="num">Codec · Gain estimé</th>
           </tr>
         </thead>
-        <tbody id="rows"><tr><td colspan="7" class="empty">Chargement…</td></tr></tbody>
+        <tbody id="rows"><tr><td colspan="8" class="empty">Chargement…</td></tr></tbody>
       </table>
     </div>
+    <div id="grid" class="grid hidden"></div>
+    </div>
+
+    <section id="filesView" class="hidden">
+      <div class="files-head">
+        <div>
+          <div class="files-modes">
+            <button type="button" data-fmode="unmanaged" class="on">Tout ce qui n'est pas géré</button>
+            <button type="button" data-fmode="browse">Parcourir les dossiers</button>
+          </div>
+          <div id="filesCrumb" class="crumb"></div>
+        </div>
+        <button type="button" id="filesRefresh" class="ghost">Actualiser</button>
+      </div>
+      <div id="filesNote" class="info small"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th class="c-check"></th><th>Nom</th><th class="num">Taille</th><th>Statut</th><th>Jellyfin · Streaming</th><th class="num">Modifié</th>
+          </tr></thead>
+          <tbody id="filesRows"><tr><td colspan="6" class="empty">Chargement…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
   </main>
 
   <div id="actionBar" class="action-bar hidden">
     <span id="selTxt"></span>
     <button id="clearSel" class="ghost">Désélectionner</button>
+    <button id="monitorBtn" class="ghost" title="Sonarr/Radarr arrêtent de chercher de nouveaux épisodes / le film. Rien n'est supprimé.">Ne plus suivre</button>
     <button id="optimizeBtn">Optimiser…</button>
     <button id="deleteBtn" class="danger">Supprimer…</button>
   </div>
@@ -120,6 +190,7 @@
       <div id="itemOpts">
         <label class="check"><input type="checkbox" id="optTorrents" checked> Supprimer les torrents <b>et leurs données</b> dans Transmission</label>
         <label class="check"><input type="checkbox" id="optLibrary" checked> Supprimer de Sonarr / Radarr avec les fichiers (et empêcher le retéléchargement)</label>
+        <label class="check hidden" id="onlyUnlinkedWrap"><input type="checkbox" id="optOnlyUnlinked"> <span>Seulement les <b>torrents en double</b> (anciennes versions) : <b>garder les films</b></span></label>
       </div>
       <p id="epInfo" class="muted small">Épisodes : le fichier est supprimé, Sonarr arrête de surveiller l'épisode (pas de retéléchargement), et un torrent est retiré quand tous ses épisodes sont supprimés.</p>
       <p class="warn" id="dlgWarn"></p>
@@ -137,6 +208,11 @@
       <p class="muted small" id="optScope"></p>
       <h3>Choisis le type d'encodage</h3>
       <div id="presetList" class="presets"></div>
+      <div class="enc-opts">
+        <label class="check"><input type="checkbox" id="optDownscale"> <span>Réduire la 4K en 1080p <span class="muted small" id="uhdInfo"></span><br><span class="muted small">Gain énorme sur les remux 4K (souvent −80 %), au prix de la définition 4K.</span></span></label>
+        <label class="check"><input type="checkbox" id="optHdr"> <span>Inclure les fichiers HDR10 (expérimental)<br><span class="muted small">Les couleurs HDR10 sont conservées. Le Dolby Vision n'est jamais réencodé.</span></span></label>
+      </div>
+      <p class="info small hidden" id="scheduleNote"></p>
       <p class="muted small" id="estNote"></p>
       <details class="how">
         <summary>Comment ça se passe ?</summary>
@@ -171,6 +247,32 @@
         <span id="saveMsg" class="muted small"></span>
         <button value="cancel" class="ghost" id="settingsCancel">Fermer</button>
         <button type="button" id="settingsSave">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="whyDlg" class="wide">
+    <form method="dialog">
+      <h2 id="whyTitle"></h2>
+      <p class="muted small" id="whySub"></p>
+      <div id="whyBody"></div>
+      <div class="dlg-actions">
+        <button type="button" class="ghost" id="whyIgnore"></button>
+        <button type="button" class="ghost" id="whySelect"></button>
+        <button value="close">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="filesDlg">
+    <form method="dialog">
+      <h2>Supprimer <span id="filesCount"></span></h2>
+      <p class="muted">Environ <b id="filesSize"></b> libérés. Ces éléments ne sont gérés ni par Transmission ni par Sonarr/Radarr : ils sont supprimés directement sur la seedbox (WebDAV).</p>
+      <p class="warn small">⚠ Suppression définitive. Si ces fichiers sont dans une bibliothèque Jellyfin, ils en disparaîtront.</p>
+      <ul id="filesList"></ul>
+      <div class="dlg-actions">
+        <button value="cancel" class="ghost">Annuler</button>
+        <button value="ok" id="filesOk" class="danger">Confirmer la suppression</button>
       </div>
     </form>
   </dialog>

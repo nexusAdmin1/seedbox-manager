@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { spawn } from 'node:child_process';
 import { readFile, writeFile, appendFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, extname, dirname } from 'node:path';
@@ -8,6 +9,10 @@ import { mockServices, MockDav } from './lib/mock.js';
 import { detect } from './lib/ffmpeg.js';
 import { Optimizer } from './lib/optimizer.js';
 import { seriesDetail, deleteEpisodes } from './lib/episodes.js';
+import { buildIndex, listFolder, folderSize, deletePaths, scanUnmanaged } from './lib/files.js';
+import { Tmdb, StreamingService, streamingSummary, parseName } from './lib/streaming.js';
+import { MockTmdb } from './lib/mock.js';
+import { PosterService, demoPoster } from './lib/posters.js';
 import {
   normalizeConfig, maskConfig, mergeConfig, buildServices, buildWebDav, testService, detectPathMap,
 } from './lib/settings.js';
@@ -18,6 +23,8 @@ const LOG_PATH = join(ROOT, 'deletions.log');
 
 // --mock : données fictives pour découvrir l'app sans seedbox
 const mock = process.argv.includes('--mock');
+const openBrowser = process.argv.includes('--open');
+const PREFS_PATH = join(ROOT, mock ? 'demo-prefs.json' : 'prefs.json');
 let configured = mock || existsSync(CONFIG_PATH);
 let config = normalizeConfig(mock
   ? { dryRun: false, encoding: { workDir: join(ROOT, 'demo-work') } }
@@ -26,6 +33,23 @@ let config = normalizeConfig(mock
 const ff = await detect(config.encoding);
 let services = mock ? mockServices() : buildServices(config);
 let webdav = mock ? new MockDav(join(ROOT, 'demo-seedbox'), ff.ffmpeg) : buildWebDav(config);
+
+// Disponibilité en streaming (TMDB) : le cache survit aux changements de réglages
+const streaming = new StreamingService({ tmdb: null, cachePath: join(ROOT, mock ? 'demo-streaming.json' : 'streaming-cache.json') });
+const setTmdb = () => {
+  streaming.tmdb = mock ? new MockTmdb() : config.streaming?.tmdbKey ? new Tmdb(config.streaming) : null;
+};
+setTmdb();
+await streaming.load();
+
+// Affiches (cache disque local)
+const posters = new PosterService({ dir: join(ROOT, mock ? 'demo-posters' : 'posters') });
+const setPosterSources = () => {
+  posters.streaming = streaming;
+  posters.jellyfin = !mock && config.jellyfin?.url && config.jellyfin?.apiKey
+    ? { url: String(config.jellyfin.url).replace(/\/+$/, ''), apiKey: config.jellyfin.apiKey } : null;
+};
+setPosterSources();
 
 const logLine = (line) => appendFile(LOG_PATH, `${new Date().toISOString()}\t${line}\n`).catch(() => {});
 const optimizer = new Optimizer({
@@ -39,13 +63,37 @@ const optimizer = new Optimizer({
 });
 await optimizer.init();
 
+// Préférences de l'utilisateur : suggestions qu'il a choisi d'ignorer
+let prefs = { ignored: [] };
+try { if (existsSync(PREFS_PATH)) prefs = { ignored: [], ...JSON.parse(await readFile(PREFS_PATH, 'utf8')) }; } catch { /* fichier abîmé : on repart de zéro */ }
+const savePrefs = () => writeFile(PREFS_PATH, JSON.stringify(prefs, null, 1)).catch(() => {});
+
 let cache = null;
 let cacheAt = 0;
 async function overview(force) {
   if (!force && cache && Date.now() - cacheAt < 60_000) return cache;
-  cache = await buildOverview(services);
+  cache = await buildOverview(services, {
+    suggest: config.suggest, seedRules: config.seedRules, ignored: new Set(prefs.ignored),
+    streaming, mine: config.streaming?.mine || [],
+  });
   cacheAt = Date.now();
   return cache;
+}
+
+// Dossiers racine de Sonarr / Radarr et dossier de téléchargement : jamais supprimables
+let rootsCache = { at: 0, list: [] };
+async function rootFolders() {
+  if (Date.now() - rootsCache.at < 300_000) return rootsCache.list;
+  const list = [];
+  for (const k of ['sonarr', 'radarr']) {
+    try { if (services[k]?.rootFolders) list.push(...(await services[k].rootFolders())); } catch { /* ignore */ }
+  }
+  try {
+    if (services.transmission?.call) list.push((await services.transmission.call('session-get', { fields: ['download-dir'] }))['download-dir']);
+    else if (services.transmission?.freeSpace) list.push((await services.transmission.freeSpace()).path);
+  } catch { /* ignore */ }
+  rootsCache = { at: Date.now(), list };
+  return list;
 }
 
 // Applique une nouvelle config sans redémarrer l'app
@@ -61,7 +109,12 @@ async function applyConfig(next) {
   }
   optimizer.setEncoding(config.encoding);
   optimizer.dryRun = config.dryRun;
+  // Changer de pays invalide le cache de streaming
+  if (streaming.tmdb?.country && streaming.tmdb.country !== (config.streaming?.country || 'FR')) streaming.cache = { providers: {}, ids: {} };
+  setTmdb();
+  setPosterSources();
   cache = null;
+  rootsCache.at = 0;
 }
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -96,10 +149,18 @@ const server = http.createServer(async (req, res) => {
         mock,
         configured,
         dryRun: config.dryRun,
-        quotaBytes: (config.quotaTB || 3) * 1e12,
+        minScore: config.suggest?.minScore ?? 2,
+        quotaBytes: (config.quotaTB || 3) * 2 ** 40,
         services: { ...Object.fromEntries(Object.entries(services).map(([k, v]) => [k, !!v])), webdav: !!webdav },
         ffmpeg: ff.ok,
+        streaming: streaming.enabled,
+        country: config.streaming?.country || 'FR',
       });
+    }
+
+    // Espace disque en direct (léger : interrogé chaque minute par la page)
+    if (url.pathname === '/api/space') {
+      try { return send(res, 200, services.transmission ? await services.transmission.freeSpace() : null); } catch (e) { return send(res, 200, null); }
     }
 
     if (url.pathname === '/api/overview') {
@@ -108,15 +169,128 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/delete' && req.method === 'POST') {
-      const { keys, torrents = true, library = true } = await readBody(req);
+      const { keys, torrents = true, library = true, onlyUnlinked = false } = await readBody(req);
       const data = await overview(false);
       const items = data.items.filter((it) => keys.includes(it.key));
-      const results = await deleteItems(services, items, { torrents, library }, {
+      const results = await deleteItems(services, items, { torrents, library, onlyUnlinked }, {
         dryRun: config.dryRun,
         log: (r) => logLine(`SUPPRESSION\t${r.ok ? 'OK' : 'ERREUR'}\t${r.title}\t${r.steps.join(' | ')}`),
       });
       cache = null;
       return send(res, 200, { dryRun: config.dryRun, results });
+    }
+
+    // ---------------------------------------------------------- Suggestions / suivi
+
+    // Ne plus suggérer un contenu (ou le suggérer de nouveau)
+    if (url.pathname === '/api/suggest/ignore' && req.method === 'POST') {
+      const { keys = [], ignore = true } = await readBody(req);
+      const set = new Set(prefs.ignored);
+      keys.forEach((k) => (ignore ? set.add(k) : set.delete(k)));
+      prefs.ignored = [...set];
+      await savePrefs();
+      cache = null;
+      return send(res, 200, { ok: true, ignored: prefs.ignored.length });
+    }
+
+    // Arrêter / reprendre le suivi dans Sonarr / Radarr (ne supprime rien)
+    if (url.pathname === '/api/monitor' && req.method === 'POST') {
+      const { keys = [], monitored = false } = await readBody(req);
+      const data = await overview(false);
+      const results = [];
+      for (const app of ['sonarr', 'radarr']) {
+        const items = data.items.filter((i) => keys.includes(i.key) && i.arr?.app === app);
+        if (!items.length) continue;
+        const name = app === 'sonarr' ? 'Sonarr' : 'Radarr';
+        const label = `${items.length} ${app === 'sonarr' ? 'série(s)' : 'film(s)'} ${monitored ? 'de nouveau suivi(s)' : 'plus suivi(s)'} dans ${name}`;
+        if (config.dryRun) { results.push({ ok: true, title: name, steps: [`[simulation] ${label}`] }); continue; }
+        try {
+          await services[app].setMonitored(items.map((i) => i.arr.id), monitored);
+          results.push({ ok: true, title: name, steps: [label] });
+          logLine(`SUIVI\t${monitored ? 'ON' : 'OFF'}\t${items.map((i) => i.title).join(', ')}`);
+        } catch (e) {
+          results.push({ ok: false, title: name, steps: [`ÉCHEC ${label} : ${e.message}`] });
+        }
+      }
+      if (!config.dryRun) cache = null;
+      return send(res, 200, { dryRun: config.dryRun, results });
+    }
+
+    // ---------------------------------------------------------- Affiches
+
+    if (url.pathname === '/api/poster' && req.method === 'GET') {
+      const q = url.searchParams;
+      const sendImg = (img) => {
+        res.writeHead(200, { 'Content-Type': img.type, 'Cache-Control': 'private, max-age=604800' });
+        res.end(img.buf);
+      };
+      let title = q.get('q') || '';
+      let sources = [];
+      if (q.get('key')) {
+        const it = (await overview(false)).items.find((i) => i.key === q.get('key'));
+        if (!it) return send(res, 404, { error: 'Introuvable' });
+        title = it.title;
+        const ref = it.streamRef;
+        sources = [
+          it.jellyfin?.jellyfinId && { jf: it.jellyfin.jellyfinId },
+          ref?.tmdb ? { tmdb: `${ref.type}:${ref.tmdb}` } : ref ? { ref } : null,
+          it.arrPoster && { url: it.arrPoster },
+        ];
+      } else if (/^[a-f0-9]{32}$/i.test(q.get('jf') || '')) {
+        sources = [{ jf: q.get('jf') }];
+      }
+      if (title && !q.get('key')) {
+        const p = parseName(title);
+        if (p?.type) sources.push({ ref: { type: p.type, title: p.title, year: p.year } });
+      }
+      if (mock) return sendImg({ buf: demoPoster(title || 'Démo'), type: 'image/svg+xml' });
+      const img = await posters.get(sources);
+      return img ? sendImg(img) : send(res, 404, { error: 'Pas d\'affiche' });
+    }
+
+    // ---------------------------------------------------------- Streaming
+
+    // Complète le cache TMDB pour les contenus de la liste (appelé par la page après chargement)
+    if (url.pathname === '/api/streaming/refresh' && req.method === 'POST') {
+      if (!streaming.enabled) return send(res, 200, { enabled: false, updated: 0 });
+      const data = await overview(false);
+      const r = await streaming.refresh(data.items.map((i) => i.streamRef));
+      if (r.updated) cache = null;
+      return send(res, 200, { enabled: true, ...r });
+    }
+
+    // ---------------------------------------------------------- Explorateur de fichiers
+
+    if (url.pathname.startsWith('/api/files')) {
+      if (!webdav) return send(res, 400, { error: 'WebDAV non configuré : renseigne-le dans les Réglages.' });
+      const index = buildIndex(webdav, await overview(false), await rootFolders());
+      if (url.pathname === '/api/files' && req.method === 'GET') {
+        return send(res, 200, await withStreaming(await listFolder(webdav, url.searchParams.get('path') || '/', index)));
+      }
+      // Disponibilité en streaming des éléments non gérés (recherche TMDB par nom)
+      const withStreaming = async (result) => {
+        if (!streaming.enabled) return result;
+        const targets = result.entries.filter((e) => e.status === 'unmanaged');
+        const refs = targets.map((e) => { const p = parseName(e.name); return p ? { type: p.type, title: p.title, year: p.year } : null; });
+        await streaming.refresh(refs, { max: 150 });
+        targets.forEach((e, i) => { e.streaming = refs[i] ? streamingSummary(streaming.lookup(refs[i]), config.streaming?.mine || []) : null; });
+        return result;
+      };
+      if (url.pathname === '/api/files/unmanaged' && req.method === 'GET') {
+        return send(res, 200, await withStreaming(await scanUnmanaged(webdav, index)));
+      }
+      if (url.pathname === '/api/files/size' && req.method === 'GET') {
+        return send(res, 200, await folderSize(webdav, url.searchParams.get('path') || '/'));
+      }
+      if (url.pathname === '/api/files/delete' && req.method === 'POST') {
+        const { paths = [] } = await readBody(req);
+        const results = await deletePaths(webdav, paths, index, {
+          dryRun: config.dryRun,
+          log: (r) => logLine(`SUPPRESSION FICHIER\t${r.ok ? 'OK' : 'ERREUR'}\t${r.title}\t${r.steps.join(' | ')}`),
+        });
+        return send(res, 200, { dryRun: config.dryRun, results });
+      }
+      return send(res, 404, { error: 'Introuvable' });
     }
 
     // ---------------------------------------------------------- Épisodes
@@ -196,7 +370,7 @@ const server = http.createServer(async (req, res) => {
       switch (url.pathname) {
         case '/api/optimize': {
           const data = await overview(false);
-          const added = await optimizer.enqueue(data.items.filter((it) => body.keys.includes(it.key)), body.presetId);
+          const added = await optimizer.enqueue(data.items.filter((it) => body.keys.includes(it.key)), body.presetId, { downscale: !!body.downscale, includeHdr: !!body.includeHdr });
           return send(res, 200, { added: added.length });
         }
         case '/api/optimize/cancel': optimizer.cancel(body.id); break;
@@ -221,7 +395,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-const port = config.port || 8787;
+const portArg = process.argv.find((a) => a.startsWith('--port='));
+const port = Number(portArg?.split('=')[1]) || Number(process.env.PORT) || config.port || 8787;
 server.listen(port, '127.0.0.1', () => {
   console.log(`\nSeedbox Manager : http://localhost:${port}`);
   if (mock) console.log('  Mode DÉMO : données fictives, rien n\'est envoyé nulle part.');
@@ -229,6 +404,11 @@ server.listen(port, '127.0.0.1', () => {
   else if (config.dryRun) console.log('  Mode SIMULATION : aucune suppression réelle (bascule dans l\'app).');
   if (!ff.ok) console.log('  ffmpeg introuvable : l\'optimisation est désactivée (voir README).');
   console.log();
+  if (openBrowser) {
+    const u = `http://localhost:${port}`;
+    const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', u]] : process.platform === 'darwin' ? ['open', [u]] : ['xdg-open', [u]];
+    spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+  }
 });
 server.on('error', (e) => {
   if (e.code === 'EADDRINUSE') console.error(`\nLe port ${port} est déjà utilisé : l'app tourne peut-être déjà, ou change "port" dans config.json.\n`);
